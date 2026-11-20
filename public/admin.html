@@ -276,6 +276,8 @@ dialog::backdrop{background:rgba(8,12,18,.55)}
 /* Connexion, bandeau de session */
 .session{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--muted);padding-block:8px 0}
 .session input{width:150px;padding:4px 8px}
+.compte{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.compte.refuse{color:#b3261e;font-weight:600}
 .connexion{max-width:380px;margin:48px auto;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:22px;display:flex;flex-direction:column;gap:14px}
 .connexion h2{font-size:26px;text-transform:uppercase}
 .connexion .err{color:var(--ko);margin:0;font-size:13px}
@@ -318,6 +320,7 @@ dialog::backdrop{background:rgba(8,12,18,.55)}
   <label for="moi">Votre prénom, pour l'historique</label><input type="text" id="moi" maxlength="30" autocomplete="given-name">
   <button class="btn petit" id="b-actualiser">Actualiser</button>
   <button class="btn petit" id="b-deconnexion" hidden>Se déconnecter</button>
+  <span class="compte" id="compte" hidden></span>
 </div>
 
 <nav class="tabs" aria-label="Rubriques">
@@ -334,7 +337,7 @@ dialog::backdrop{background:rgba(8,12,18,.55)}
 
 <main class="wrap" id="main"><p class="vide-etat">Chargement des tenues de la saison…</p></main>
 
-<footer class="wrap pied">Tenues de jeu LNR · V0.3.2</footer>
+<footer class="wrap pied">Tenues de jeu LNR · V0.3.3</footer>
 <dialog id="fiche" aria-labelledby="fiche-titre"></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 
@@ -969,7 +972,11 @@ async function decider(k,v){
   try{ await store.ecrire("decisions",k,d); }catch(e){ echec(e); }
 }
 async function annuler(k){ delete decisions[k]; rendre(); try{ await store.supprimer("decisions",k); }catch(e){ echec(e); } }
-function echec(e){ const m=e&&(e.message||e.error_description)||""; if(/jwt|token|401|403|row-level|permission/i.test(m)) toast("Enregistrement refusé : votre session a expiré ou ce compte n'est pas autorisé. Reconnectez-vous."); else toast("L'enregistrement a échoué. Vérifiez votre connexion et réessayez."); }
+function echec(e){ const m=(e&&(e.message||e.error_description)||"")+" "+(e&&e.code||"");
+  if(/row-level|42501|permission|403/i.test(m)) toast(`Enregistrement refusé : le compte ${compteActuel||"connecté"} n'est pas autorisé à écrire. Déconnectez-vous et reconnectez-vous avec l'identifiant LNR commun.`);
+  else if(/jwt|token|401|refresh/i.test(m)) toast("Votre session a expiré. Cliquez sur « Se déconnecter » puis reconnectez-vous.");
+  else toast("L'enregistrement a échoué. Vérifiez votre connexion et réessayez."); }
+let compteActuel="";
 
 /* ---------- Événements ---------- */
 function aller(v){ if(etat.view==="dossier"&&modifie){ toast("Saisie non enregistrée abandonnée."); } etat.view=v; try{history.replaceState(null,"","#"+v);}catch(_){ } rendre(); window.scrollTo(0,0); }
@@ -1081,18 +1088,32 @@ async function importerReleves(file){
   toast(`${n} relevé${n>1?"s":""} importé${n>1?"s":""}${ignores?`, ${ignores} ignoré${ignores>1?"s":""} (club ou tenue inconnus)`:""}.`);
 }
 
+/* Affiche le compte connecté, et prévient tout de suite s'il n'a pas le droit d'écrire. */
+async function afficherCompte(){
+  try{ compteActuel=await store.compte(); }catch(_){ compteActuel=""; }
+  const el=$("#compte"); if(!compteActuel){ el.hidden=true; return; }
+  const admin=await store.estAdmin();
+  el.hidden=false; el.className="compte"+(admin===false?" refuse":"");
+  el.textContent=admin===false?`Connecté : ${compteActuel} · lecture seule, ce compte n'est pas autorisé à enregistrer`:`Connecté : ${compteActuel}`;
+}
+
 /* ---------- Stockage : Supabase, ou navigateur seul tant que le site n'est pas configuré ---------- */
 function storeSupabase(url,cle){
   const sb=window.supabase.createClient(url,cle), ok=r=>{ if(r.error) throw r.error; return r.data; };
+  /* Écriture avec une seconde chance : si le jeton de session a expiré (PC en veille, onglet ouvert longtemps), on le renouvelle puis on réessaie une fois. */
+  const expire=e=>/jwt|token|401/i.test((e&&(e.message||e.code||""))+" "+(e&&e.status||""));
+  const essai=async f=>{ try{ return ok(await f()); }catch(e){ if(!expire(e)) throw e; const r=await sb.auth.refreshSession(); if(r.error) throw r.error; return ok(await f()); } };
   return { mode:"supabase",
     async session(){ return ok(await sb.auth.getSession()).session; },
+    async compte(){ const s=ok(await sb.auth.getSession()).session; return s&&s.user&&s.user.email||""; },
+    async estAdmin(){ try{ return !!ok(await sb.rpc("est_admin")); }catch(_){ return null; } },
     async connecter(id,mdp){ ok(await sb.auth.signInWithPassword({email:id,password:mdp})); },
     async deconnecter(){ await sb.auth.signOut(); },
     async charger(){ const out={}; for(const t of ["decisions","clubs","tenues"]){ out[t]={}; for(let de=0;;de+=1000){ const rows=ok(await sb.from(t).select("id,data").order("id").range(de,de+999)); rows.forEach(r=>{out[t][r.id]=r.data;}); if(rows.length<1000) break; } } return out; },
-    async ecrire(t,id,data){ ok(await sb.from(t).upsert({id,data,maj:new Date().toISOString()})); },
-    async supprimer(t,id){ ok(await sb.from(t).delete().eq("id",id)); },
+    async ecrire(t,id,data){ return essai(()=>sb.from(t).upsert({id,data,maj:new Date().toISOString()})); },
+    async supprimer(t,id){ return essai(()=>sb.from(t).delete().eq("id",id)); },
     async liens(){ const o={}; ok(await sb.from("liens").select("club_id,jeton").limit(1000)).forEach(r=>{o[r.club_id]=r.jeton;}); return o; },
-    async definirLien(club,jeton){ ok(await sb.from("liens").upsert({club_id:club,jeton,maj:new Date().toISOString()})); },
+    async definirLien(club,jeton){ return essai(()=>sb.from("liens").upsert({club_id:club,jeton,maj:new Date().toISOString()})); },
     async deposer(chemin,blob){ ok(await sb.storage.from("bat").upload(chemin,blob,{contentType:"image/jpeg",upsert:false})); },
     async lire(chemin){ return ok(await sb.storage.from("bat").download(chemin)); } };
 }
@@ -1135,7 +1156,8 @@ function ecranConnexion(msg){
     catch(err){ ecranConnexion(/invalid|credentials/i.test(err&&err.message||"")?"Identifiant ou mot de passe incorrect.":"Connexion impossible. Vérifiez votre accès à Internet et réessayez."); } });
 }
 async function ouvrir(){
-  connecte=true; $("#session").hidden=false; $("#b-deconnexion").hidden=store.mode!=="supabase"; $$(".tab").forEach(t=>t.hidden=false);
+  connecte=true; $("#session").hidden=false; $("#b-deconnexion").hidden=store.mode!=="supabase";
+  if(store.mode==="supabase") afficherCompte(); $$(".tab").forEach(t=>t.hidden=false);
   try{ monId=localStorage.getItem("tenues.moi")||""; }catch(_){ } $("#moi").value=monId;
   reconstruire(); rendre(); await recharger(false); rendre();
   if(store.mode==="local"){ const m=$("#main"); m.insertAdjacentHTML("afterbegin",`<p class="bandeau">Mode démonstration : la base n'est pas encore configurée (fichier config.js). Les saisies restent dans ce navigateur et les images de BAT ne sont pas conservées.</p>`); }

@@ -1,4 +1,4 @@
-# Tenues de jeu LNR · V0.3.2
+# Tenues de jeu LNR · V0.3.3
 
 Site de dépôt, de validation et de compatibilité des tenues de jeu (TOP 14 et PRO D2).
 Cette version contient **l'admin** (suivi, validation, paires à trancher, matrices, catalogue, visuels)
@@ -6,6 +6,13 @@ et **l'espace club** : un lien secret par club, pour déposer ses tenues et suiv
 La V0.3.0 ajoute l'**export** PDF ou PowerPoint des matrices (onglet Export) et l'affichage en **orange**
 des paires encore à trancher.
 Les options par déplacement, publiées depuis l'admin, arrivent dans la version suivante.
+
+## V0.3.3
+
+Admin : le compte connecté s'affiche à côté de « Se déconnecter », en rouge s'il n'est pas autorisé à enregistrer.
+Une session expirée (PC en veille, onglet ouvert longtemps) est renouvelée automatiquement avant de réessayer
+l'enregistrement. Le message d'erreur distingue désormais compte non autorisé et session expirée.
+Rien à faire dans Supabase.
 
 ## V0.3.2
 
