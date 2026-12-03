@@ -79,6 +79,26 @@ main{padding-block:22px 64px}
 
 .thumb{background:var(--planche);border:1px solid var(--planche-line);border-radius:4px;display:grid;place-items:center;width:46px;height:46px;flex:none;overflow:hidden;color:#5a6573;font-family:var(--mono);font-size:10px}
 .thumb img{max-width:88%;max-height:88%;object-fit:contain;display:block}
+/* Tenue complète : maillot, puis short et chaussettes (en colonne, ou en ligne avec .h) */
+.kv{display:inline-flex;flex-direction:column;align-items:center;gap:2px;background:var(--planche);border:1px solid var(--planche-line);border-radius:5px;padding:3px;flex:none}
+.kv img{display:block;object-fit:contain;max-width:none}
+.kv .m{width:var(--s);height:var(--s)}
+.kv .sc{display:flex;gap:2px}
+.kv .sc img{width:calc(var(--s)*.49);height:calc(var(--s)*.5)}
+.kv.h{flex-direction:row}
+.kv.h .sc{flex-direction:column}
+.kv.h .sc img{width:calc(var(--s)*.5);height:calc(var(--s)*.49)}
+.decoupe{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.decoupe h4{font-size:18px;margin:0 0 4px}
+.decoupe .apercus{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.decoupe figure{margin:0;background:var(--planche);color:#5a6573;border:1px solid var(--planche-line);border-radius:6px;padding:6px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:4px;min-height:132px;font-size:12px;text-align:center}
+.decoupe figure img{max-height:96px;max-width:100%;object-fit:contain}
+.decoupe figure.actif{outline:2px solid var(--accent);outline-offset:1px}
+.decoupe figure button{background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;color:inherit}
+.bat canvas{touch-action:none}
+.ordre-liste{display:flex;flex-direction:column;gap:6px}
+.ordre-liste .l{display:grid;grid-template-columns:22px 46px minmax(0,1fr) auto;gap:8px;align-items:center}
+.ordre-liste .l b{font-family:var(--display);font-size:20px;text-align:center}
 .kitcap{font-size:11px;line-height:1.2;color:var(--muted);text-align:center;max-width:64px;overflow-wrap:anywhere}
 
 /* Rencontres */
@@ -337,7 +357,7 @@ dialog::backdrop{background:rgba(8,12,18,.55)}
 
 <main class="wrap" id="main"><p class="vide-etat">Chargement des tenues de la saison…</p></main>
 
-<footer class="wrap pied">Tenues de jeu LNR · V0.3.3</footer>
+<footer class="wrap pied">Tenues de jeu LNR · V0.3.4</footer>
 <dialog id="fiche" aria-labelledby="fiche-titre"></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 
@@ -357,7 +377,7 @@ let D=null, clubs={}, kits={}, decisions={}, dbTenues={}, dbClubs={};
 let store=null, monId="", connecte=false, liens={};
 const lecture=false;
 const etat={view:"suivi",comp:"TOP 14",mode:"club",club:null,j:1,filtre:"tous",fiche:null,tenue:null,dlg:null,mail:null};
-let brouillon=null, modifie=false, apercu=null, pipette="m1";
+let brouillon=null, modifie=false, apercu=null, pipette="m1", decoupe={part:"maillot",rects:{},rendus:{}}, glisse=null;
 try{const m=localStorage.getItem("tenues.mode"); if(m==="club"||m==="journee") etat.mode=m; const c=localStorage.getItem("tenues.comp"); if(COMPS.includes(c)) etat.comp=c;}catch(e){}
 
 const dateFr=(iso,h)=>{const d=new Date(iso); if(isNaN(d)) return ""; return d.toLocaleDateString("fr-FR",{day:"numeric",month:"short"})+(h?" · "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"");};
@@ -377,7 +397,7 @@ function listeClubs(comp){
 const clubDe=id=>listeClubs().find(c=>c.id===id);
 function tenuesDe(club){
   const stat=(D.clubs.find(c=>c.id===club.id)||{tenues:[]}).tenues, out=[], vus={};
-  stat.forEach((k,i)=>{out.push({id:k.id,club:club.id,type:k.type,ordre:i,statique:k,doc:dbTenues[k.id]||{}}); vus[k.id]=1;});
+  stat.forEach((k,i)=>{const d=dbTenues[k.id]||{}; out.push({id:k.id,club:club.id,type:d.type||k.type,ordre:d.ordre==null?i:d.ordre,statique:k,doc:d}); vus[k.id]=1;});
   for(const id in dbTenues){const d=dbTenues[id]; if(d.club!==club.id||vus[id]) continue; out.push({id,club:club.id,type:d.type||"Tenue",ordre:d.ordre==null?9:d.ordre,doc:d}); vus[id]=1;}
   const n=ATTENDU[club.comp]||2;
   for(let i=0;i<n;i++){ if(out.some(t=>t.ordre===i)) continue; const id=club.id+"."+SUFF[i]; if(vus[id]) continue; out.push({id,club:club.id,type:TYPES[i],ordre:i,doc:{},attendu:true}); }
@@ -392,17 +412,29 @@ const PILL={attendu:["","Non reçu"],recu:["info","Reçu, à examiner"],repris:[
 const pill=s=>`<span class="pill ${PILL[s][0]}">${PILL[s][1]}</span>`;
 
 /* Reconstruit les clubs et tenues utilisés par le calcul de compatibilité. */
+const PIECES=[["maillot","Maillot"],["short","Short"],["chaussettes","Chaussettes"]];
+const aVisuels=d=>!!(d&&d.visuels&&d.visuels.maillot&&d.visuels.maillot.img&&(d.visuels.maillot.pal||[]).length);
+/* Remplace les visuels d'une tenue par ceux découpés sur le BAT, quand il y en a. */
+function avecVisuels(d,base){
+  if(!aVisuels(d)) return base; const v=d.visuels;
+  return Object.assign({},base,{decoupe:true,genere:false,maillot:{img:v.maillot.img,pal:v.maillot.pal},
+    short:{img:(v.short&&v.short.img)||base.short.img},chaussettes:{img:(v.chaussettes&&v.chaussettes.img)||base.chaussettes.img}});
+}
 function reconstruire(){
   clubs={}; kits={};
   for(const c of D.clubs){
-    const C=Object.assign({},c,{tenues:c.tenues.slice()});
+    const L=[];
+    c.tenues.forEach((k,i)=>{ const d=dbTenues[k.id]||{}; L.push(Object.assign(avecVisuels(d,k),{type:d.type||k.type,_o:d.ordre==null?i:d.ordre})); });
     for(const id in dbTenues){const d=dbTenues[id];
       if(d.club!==c.id||c.tenues.some(k=>k.id===id)) continue;
-      if(!(d.design&&d.design.statut==="valide"&&d.couleurs&&d.couleurs.m1)) continue;
-      const co=d.couleurs;
-      C.tenues.push({id,type:d.type||"Tenue",couleur:co.nom||"saisie sur la plateforme",genere:true,couleurs:co,
-        maillot:{img:vignette("maillot",co),pal:palDe(co)},short:{img:vignette("short",co)},chaussettes:{img:vignette("chaussettes",co)}});
+      if(!(d.design&&d.design.statut==="valide")) continue;
+      const co=d.couleurs||{}; if(!co.m1&&!aVisuels(d)) continue;
+      const base={id,type:d.type||"Tenue",couleur:co.nom||"saisie sur la plateforme",genere:true,couleurs:co,
+        maillot:{img:co.m1?vignette("maillot",co):PIXEL,pal:co.m1?palDe(co):[]},short:{img:co.m1?vignette("short",co):PIXEL},chaussettes:{img:co.m1?vignette("chaussettes",co):PIXEL}};
+      L.push(Object.assign(avecVisuels(d,base),{_o:d.ordre==null?9:d.ordre}));
     }
+    L.sort((a,b)=>a._o-b._o);
+    const C=Object.assign({},c,{tenues:L});
     clubs[c.id]=C; for(const k of C.tenues){k.club=c.id; kits[k.id]=k;}
   }
 }
@@ -471,7 +503,10 @@ function dessiner(prefixe,co){ if(!GAB.pret) return; for(const p of ["maillot","
 /* ---------- Petits rendus ---------- */
 const abr=t=>t==="Domicile"?"Dom.":t==="Extérieur"?"Ext.":t;
 const thumb=k=>`<span class="thumb"><img src="${k.maillot.img}" alt="" loading="lazy"></span>`;
+/* Tenue complète : maillot, short et chaussettes. s = côté du maillot en px, h = disposition en ligne. */
+const kitV=(k,s,h)=>`<span class="kv${h?" h":""}" style="--s:${s}px"><img class="m" src="${k.maillot.img}" alt="" loading="lazy"><span class="sc"><img src="${k.short.img}" alt="" loading="lazy"><img src="${k.chaussettes.img}" alt="" loading="lazy"></span></span>`;
 function thumbT(T){
+  if(aVisuels(T.doc)) return `<span class="thumb"><img src="${T.doc.visuels.maillot.img}" alt=""></span>`;
   if(T.statique) return `<span class="thumb"><img src="${T.statique.maillot.img}" alt="" loading="lazy"></span>`;
   if(T.doc.couleurs&&T.doc.couleurs.m1) return `<span class="thumb"><img src="${vignette("maillot",T.doc.couleurs)}" alt=""></span>`;
   return `<span class="thumb">${versions(T).length?"BAT":"—"}</span>`;
@@ -483,8 +518,8 @@ function cellule(row,col){
   return `<td><button class="${cls}" data-a="${row.id}" data-b="${col.id}" aria-label="${esc(l)}" title="${esc(l)}">${v.v==="doute"?(v.avis?SYM[v.avis]:"")+"?":SYM[v.v]}</button></td>`;
 }
 function matrice(V,R){
-  return `<div class="mx-box"><table class="mx"><thead><tr><th class="coin">${esc(R.court)} →<br>${esc(V.court)} ↓</th>${R.tenues.map(k=>`<th scope="col"><span class="kh">${thumb(k)}<span class="kitcap">${esc(k.type)}</span></span></th>`).join("")}</tr></thead>
-  <tbody>${V.tenues.map(r=>`<tr><th scope="row"><span class="kh"><span class="kitcap" title="${esc(r.type)}">${esc(abr(r.type))}</span>${thumb(r)}</span></th>${R.tenues.map(c=>cellule(r,c)).join("")}</tr>`).join("")}</tbody></table></div>`;
+  return `<div class="mx-box"><table class="mx"><thead><tr><th class="coin">${esc(R.court)} →<br>${esc(V.court)} ↓</th>${R.tenues.map(k=>`<th scope="col"><span class="kh">${kitV(k,40)}<span class="kitcap">${esc(k.type)}</span></span></th>`).join("")}</tr></thead>
+  <tbody>${V.tenues.map(r=>`<tr><th scope="row"><span class="kh"><span class="kitcap" title="${esc(r.type)}">${esc(abr(r.type))}</span>${kitV(r,36,1)}</span></th>${R.tenues.map(c=>cellule(r,c)).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 function conseil(V,R){
   const dom=R.tenues[0], okk=V.tenues.filter(t=>verdict(t.id,dom.id).v==="ok").map(t=>t.type), dt=V.tenues.filter(t=>verdict(t.id,dom.id).v==="doute").map(t=>t.type);
@@ -521,7 +556,7 @@ function vueSuivi(){
     return `<section class="bloc-club"><header>${C.logo?`<img src="${C.logo}" alt="">`:""}<h3>${esc(C.nom)}</h3>
       <div class="meta"><span>Relances assurées par : <b>${esc(C.relancePar||"à désigner")}</b></span>${dr?`<span>Dernière relance : <b>${dateFr(dr.le)}</b>${qui(dr.par)?" par "+esc(qui(dr.par)):""}</span>`:""}</div>
       <div class="actions">${B.manq+B.corr?`<span class="pill ${B.corr?"ko":"doute"}">${B.manq?B.manq+" non reçue"+(B.manq>1?"s":""):""}${B.manq&&B.corr?" · ":""}${B.corr?B.corr+" à corriger":""}</span>`:""}
-        ${lecture?"":`<button class="btn petit" data-lien="${C.id}">Lien club</button><button class="btn petit" data-relance="${C.id}">Relances</button><button class="btn petit" data-ajout-tenue="${C.id}">Ajouter une tenue</button>`}</div></header>
+        ${lecture?"":`<button class="btn petit" data-lien="${C.id}">Lien club</button><button class="btn petit" data-relance="${C.id}">Relances</button><button class="btn petit" data-ordre="${C.id}">Noms et ordre</button><button class="btn petit" data-ajout-tenue="${C.id}">Ajouter une tenue</button>`}</div></header>
       <div class="tbox"><table class="suivi"><thead><tr><th>Tenue</th><th>BAT</th><th>Design</th><th>Partenaires</th><th>Cahier des charges</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }).join("");
   return `<div class="view-head"><div><h2>Suivi des dépôts</h2><p>Une ligne par tenue : le BAT reçu, la validation du design et celle des partenaires. ${ATTENDU[etat.comp]} tenues attendues par club en ${etat.comp}, davantage si le club en présente.</p></div>
@@ -533,7 +568,7 @@ function vueSuivi(){
 /* ---------- Vue Dossier d'une tenue ---------- */
 function ouvrirDossier(id){
   const r=trouverTenue(id); if(!r) return; const d=r.T.doc;
-  etat.tenue=id; etat.view="dossier"; modifie=false; apercu=null;
+  etat.tenue=id; etat.view="dossier"; modifie=false; apercu=null; decoupe={part:"maillot",rects:{},rendus:{}};
   brouillon={couleurs:Object.assign({},DEFAUT,d.couleurs||{}),equip:Object.assign({nom:"",manches:"",short:"",maillot:""},d.equip||{}),pubs:JSON.parse(JSON.stringify(d.pubs||{})),aCouleurs:!!(d.couleurs&&d.couleurs.m1)};
   rendre(); window.scrollTo(0,0); chargerApercu();
 }
@@ -576,7 +611,11 @@ function vueDossier(){
       ${vs.length?`<ul class="versions">${vs.slice().reverse().map(v=>`<li><b>V${v.n}</b><span>${esc(v.nom)}</span><span class="note" style="margin:0">${dateFr(v.le,true)}${qui(v.par)?" · "+esc(qui(v.par)):""}</span><button class="btn lien" data-voir="${esc(v.asset)}">Ouvrir l'image</button></li>`).join("")}</ul>`:""}
       ${lecture?"":`<div class="rang"><label class="btn" for="f-bat">${vs.length?"Déposer une nouvelle version":"Déposer le BAT"}</label><input type="file" id="f-bat" accept="application/pdf,image/png,image/jpeg,image/webp" hidden></div>
       <p class="note">PDF ou image, une page par tenue. Le site enregistre une image allégée de la première page : conservez l'original de votre côté.</p>
-      <div class="rang" id="z-pipette" hidden><label class="champ" for="s-pipette" style="gap:8px">Pipette : un clic sur le BAT envoie la couleur vers<select id="s-pipette" style="width:auto"><option value="m1">Maillot, principale</option><option value="m2">Maillot, secondaire</option><option value="s1">Short</option><option value="c1">Chaussettes</option><option value="c2">Chaussettes, revers</option></select></label></div>`}
+      <div class="rang" id="z-pipette" hidden><label class="champ" for="s-pipette" style="gap:8px">Pipette : un clic sur le BAT envoie la couleur vers<select id="s-pipette" style="width:auto"><option value="m1">Maillot, principale</option><option value="m2">Maillot, secondaire</option><option value="s1">Short</option><option value="c1">Chaussettes</option><option value="c2">Chaussettes, revers</option></select></label></div>
+      <div class="decoupe" id="z-decoupe" hidden><h4>Visuels des matrices et des exports</h4>
+        <p class="note" style="margin:0">Choisissez une pièce ci-dessous, puis tracez un cadre autour d'elle sur le BAT (cliquer-glisser). Le fond est retiré automatiquement et les couleurs du maillot sont relevées sur ce visuel pour le calcul de compatibilité. Un simple clic reste la pipette.</p>
+        <div class="apercus" id="l-decoupe"></div>
+        <div class="rang" style="margin-top:10px"><button class="btn plein" data-visuels-save disabled>Enregistrer les visuels</button>${aVisuels(T.doc)?`<button class="btn lien" data-visuels-suppr>Revenir aux visuels ${T.statique?"du catalogue":"générés"}</button>`:""}</div></div>`}
     </div>
     <div class="carte z-part"><h3>Partenaires et cahier des charges</h3>
       <div class="champs"><label class="champ v" for="eq-nom"><span>Équipementier</span><input type="text" id="eq-nom" data-eq="nom" value="${esc(eq.nom)}"></label>${on("manches","Logo sur les manches")}${on("short","Logo sur le short")}${on("maillot","Logo sur le maillot")}</div>
@@ -618,7 +657,85 @@ function afficherApercu(){
   const b=$("#bat"); if(!b||!apercu||!apercu.canvas) return;
   const cv=document.createElement("canvas"); cv.width=apercu.canvas.width; cv.height=apercu.canvas.height; cv.getContext("2d").drawImage(apercu.canvas,0,0); cv.id="cv-bat"; cv.setAttribute("role","img"); cv.setAttribute("aria-label","BAT de la tenue");
   b.textContent=""; b.appendChild(cv); const z=$("#z-pipette"); if(z) z.hidden=false;
+  const zd=$("#z-decoupe"); if(zd){ zd.hidden=false; dessinerCadres(); majDecoupe(); }
 }
+/* ---------- Visuels découpés sur le BAT ---------- */
+const TEINTE_CADRE={maillot:"#ff004d",short:"#1c3db8",chaussettes:"#0f8a55"};
+function dessinerCadres(){
+  const cv=$("#cv-bat"); if(!cv||!apercu||!apercu.canvas) return; const c=cv.getContext("2d"), lw=Math.max(2,cv.width/320);
+  c.drawImage(apercu.canvas,0,0);
+  const tous=Object.assign({},decoupe.rects); if(glisse&&glisse.r) tous[decoupe.part]=glisse.r;
+  for(const [p,l] of PIECES){ const r=tous[p]; if(!r) continue; c.lineWidth=lw; c.strokeStyle=TEINTE_CADRE[p]; c.setLineDash(p===decoupe.part?[]:[lw*3,lw*2]); c.strokeRect(r.x,r.y,r.w,r.h);
+    c.setLineDash([]); c.font=`600 ${Math.round(lw*7)}px sans-serif`; const tw=c.measureText(l).width; c.fillStyle=TEINTE_CADRE[p]; c.fillRect(r.x,r.y-lw*9,tw+lw*4,lw*9); c.fillStyle="#fff"; c.fillText(l,r.x+lw*2,r.y-lw*2); }
+}
+function majDecoupe(){
+  const l=$("#l-decoupe"), r=trouverTenue(etat.tenue); if(!l||!r) return; const T=r.T, sv=T.doc.visuels||{};
+  l.innerHTML=PIECES.map(([p,lib])=>{ const n=decoupe.rendus[p], src=n?n.img:sv[p]&&sv[p].img?sv[p].img:T.statique?T.statique[p].img:null;
+    const etatTxt=n?"Nouveau, non enregistré":sv[p]&&sv[p].img?"Découpé du BAT"+(sv.v?" V"+sv.v:""):T.statique?"Visuel du catalogue":"Visuel généré";
+    return `<figure class="${decoupe.part===p?"actif":""}"><button data-piece="${p}" aria-pressed="${decoupe.part===p}">${src?`<img src="${src}" alt="">`:`<span style="padding:30px 0">—</span>`}<b>${lib}</b><span>${etatTxt}</span></button></figure>`; }).join("");
+  const b=$("[data-visuels-save]"); if(b) b.disabled=!Object.keys(decoupe.rendus).length;
+}
+/* Découpe un cadre du BAT : retire le fond uni qui touche les bords, recadre, allège en WebP et relève la palette. */
+function decouper(src,r,part){
+  const x=Math.max(0,Math.round(r.x)), y=Math.max(0,Math.round(r.y)), w=Math.min(src.width-x,Math.round(r.w)), h=Math.min(src.height-y,Math.round(r.h));
+  if(w<8||h<8) return null;
+  const sc=Math.min(1,560/Math.max(w,h)), W=Math.max(1,Math.round(w*sc)), H=Math.max(1,Math.round(h*sc));
+  const cv=document.createElement("canvas"); cv.width=W; cv.height=H; const g=cv.getContext("2d",{willReadFrequently:true}); g.drawImage(src,x,y,w,h,0,0,W,H);
+  const im=g.getImageData(0,0,W,H), d=im.data, N=W*H;
+  const bord=[]; for(let i=0;i<W;i++){bord.push(i,(H-1)*W+i);} for(let j=0;j<H;j++){bord.push(j*W,j*W+W-1);}
+  const freq={}; let fond=null, best=0; for(const i of bord){ const k=(d[i*4]>>3)<<10|(d[i*4+1]>>3)<<5|(d[i*4+2]>>3); const n=(freq[k]=(freq[k]||0)+1); if(n>best){best=n; fond=i;} }
+  const fr=d[fond*4], fg=d[fond*4+1], fb=d[fond*4+2], tol=30*30, proche=i=>{const a=d[i*4]-fr,b=d[i*4+1]-fg,c=d[i*4+2]-fb; return a*a+b*b+c*c<=tol;};
+  const vu=new Uint8Array(N), pile=[]; for(const i of bord) if(!vu[i]&&proche(i)){vu[i]=1; pile.push(i);}
+  while(pile.length){ const i=pile.pop(), px=i%W; for(const j of [i-W,i+W,px?i-1:-1,px<W-1?i+1:-1]) if(j>=0&&j<N&&!vu[j]&&proche(j)){vu[j]=1; pile.push(j);} }
+  let n=0; for(let i=0;i<N;i++) if(vu[i]) n++;
+  const garder=N-n>N*.12;
+  /* Ne garde que les grandes zones : les légendes et cotes isolées du BAT disparaissent. */
+  if(garder){ const comp=new Int32Array(N).fill(-1), tailles=[]; let nc=0;
+    for(let i=0;i<N;i++){ if(vu[i]||comp[i]>=0) continue; let t=0; comp[i]=nc; const q=[i];
+      while(q.length){ const k=q.pop(); t++; const px=k%W; for(const j of [k-W,k+W,px?k-1:-1,px<W-1?k+1:-1]) if(j>=0&&j<N&&!vu[j]&&comp[j]<0){comp[j]=nc; q.push(j);} }
+      tailles.push(t); nc++; }
+    const grand=Math.max(...tailles); for(let i=0;i<N;i++) if(!vu[i]&&tailles[comp[i]]<grand*.06) vu[i]=1; }
+  let x0=W,y0=H,x1=-1,y1=-1;
+  for(let i=0;i<N;i++){ if(garder&&vu[i]){ d[i*4+3]=0; continue; } const px=i%W, py=(i-px)/W; if(px<x0)x0=px; if(px>x1)x1=px; if(py<y0)y0=py; if(py>y1)y1=py; }
+  if(x1<0) return null; g.putImageData(im,0,0);
+  const m=2; x0=Math.max(0,x0-m); y0=Math.max(0,y0-m); x1=Math.min(W-1,x1+m); y1=Math.min(H-1,y1+m);
+  const cw=x1-x0+1, ch=y1-y0+1, max=part==="maillot"?260:200, s2=Math.min(1,max/Math.max(cw,ch));
+  const out=document.createElement("canvas"); out.width=Math.max(1,Math.round(cw*s2)); out.height=Math.max(1,Math.round(ch*s2)); out.getContext("2d").drawImage(cv,x0,y0,cw,ch,0,0,out.width,out.height);
+  let img=out.toDataURL("image/webp",.86); if(!/^data:image\/webp/.test(img)) img=out.toDataURL("image/png");
+  return {img,pal:palette(cv,x0,y0,cw,ch),fond:garder};
+}
+/* Couleurs du visuel découpé et leur part de surface, sur les pixels opaques seulement. */
+function palette(cv,x0,y0,cw,ch){
+  const sc=Math.min(1,140/Math.max(cw,ch)), t=document.createElement("canvas"); t.width=Math.max(1,Math.round(cw*sc)); t.height=Math.max(1,Math.round(ch*sc));
+  const c=t.getContext("2d",{willReadFrequently:true}); c.drawImage(cv,x0,y0,cw,ch,0,0,t.width,t.height); const d=c.getImageData(0,0,t.width,t.height).data, bins={};
+  for(let i=0;i<d.length;i+=4){ if(d[i+3]<200) continue; const r=d[i],g=d[i+1],b=d[i+2], k=(r>>4)<<8|(g>>4)<<4|(b>>4), o=bins[k]||(bins[k]=[0,0,0,0]); o[0]+=r;o[1]+=g;o[2]+=b;o[3]++; }
+  const out=[];
+  for(const x of Object.values(bins).map(o=>({r:o[0]/o[3],g:o[1]/o[3],b:o[2]/o[3],n:o[3]})).sort((a,b)=>b.n-a.n)){ const m=out.find(y=>Math.hypot(y.r-x.r,y.g-x.g,y.b-x.b)<40); if(m){ const t2=m.n+x.n; m.r=(m.r*m.n+x.r*x.n)/t2; m.g=(m.g*m.n+x.g*x.n)/t2; m.b=(m.b*m.n+x.b*x.n)/t2; m.n=t2; } else if(out.length<14) out.push(Object.assign({},x)); }
+  const tot=out.reduce((s,x)=>s+x.n,0)||1, gard=out.sort((a,b)=>b.n-a.n).filter(x=>x.n/tot>=.035).slice(0,5), tg=gard.reduce((s,x)=>s+x.n,0)||1;
+  return gard.map(x=>{ const hex="#"+[x.r,x.g,x.b].map(v=>Math.round(v).toString(16).padStart(2,"0")).join(""); return {hex,w:Math.round(x.n/tg*1000)/1000,lab:lab(hex).map(v=>Math.round(v*10)/10)}; });
+}
+function pointBat(cv,e){ const r=cv.getBoundingClientRect(); return {x:Math.max(0,Math.min(cv.width,(e.clientX-r.left)*cv.width/r.width)),y:Math.max(0,Math.min(cv.height,(e.clientY-r.top)*cv.height/r.height))}; }
+document.addEventListener("pointerdown",e=>{ if(e.target.id!=="cv-bat"||!apercu||lecture||e.button) return; const p=pointBat(e.target,e); glisse={x:p.x,y:p.y,r:null,px:e.clientX,py:e.clientY}; try{e.target.setPointerCapture(e.pointerId);}catch(_){ } });
+document.addEventListener("pointermove",e=>{ if(!glisse||e.target.id!=="cv-bat") return; if(!glisse.r&&Math.hypot(e.clientX-glisse.px,e.clientY-glisse.py)<6) return;
+  const p=pointBat(e.target,e); glisse.r={x:Math.min(p.x,glisse.x),y:Math.min(p.y,glisse.y),w:Math.abs(p.x-glisse.x),h:Math.abs(p.y-glisse.y)}; dessinerCadres(); });
+document.addEventListener("pointerup",()=>{ const g=glisse; glisse=null; if(!g||!g.r) return; glisseFini=true; setTimeout(()=>{glisseFini=false;},60);
+  const part=decoupe.part, res=decouper(apercu.canvas,g.r,part); if(!res){ dessinerCadres(); return toast("Cadre trop petit : tracez-le autour de toute la pièce."); }
+  decoupe.rects[part]=g.r; decoupe.rendus[part]=res;
+  if(part==="maillot"&&!res.fond) toast("Le fond n'a pas pu être séparé du maillot (fond de la même teinte) : il est conservé, les couleurs relevées peuvent l'inclure.");
+  const suiv=PIECES.map(x=>x[0]).find(p=>!decoupe.rendus[p]); if(suiv) decoupe.part=suiv;
+  dessinerCadres(); majDecoupe(); });
+let glisseFini=false;
+async function enregistrerVisuels(){
+  const id=etat.tenue, r=trouverTenue(id); if(!r) return; const vs=versions(r.T), v=vs[vs.length-1], ancien=r.T.doc.visuels||{}, nv={};
+  for(const [p] of PIECES){ const n=decoupe.rendus[p]; if(n) nv[p]=p==="maillot"?{img:n.img,pal:n.pal}:{img:n.img}; else if(ancien[p]) nv[p]=ancien[p]; }
+  if(!nv.maillot||!(nv.maillot.pal||[]).length) return toast("Découpez au moins le maillot : ses couleurs servent au calcul de compatibilité.");
+  nv.v=v?v.n:null; nv.le=new Date().toISOString();
+  const faits=PIECES.filter(([p])=>decoupe.rendus[p]).map(x=>x[1].toLowerCase());
+  const ok=await ecrireTenue(id,d=>{d.visuels=nv;},`Visuels découpés sur le BAT${v?" V"+v.n:""} : ${faits.join(", ")}`);
+  if(!ok) return; decoupe={part:"maillot",rects:{},rendus:{}}; rendre();
+  toast(r.T.statique||statutDesign(r.T)==="valide"?"Visuels enregistrés : ils servent désormais dans les matrices, les fiches et les exports.":"Visuels enregistrés. La tenue entrera dans les matrices avec ces visuels une fois son design validé.");
+}
+async function supprimerVisuels(){ const id=etat.tenue; decoupe={part:"maillot",rects:{},rendus:{}}; if(await ecrireTenue(id,d=>{delete d.visuels;},"Visuels découpés supprimés")) toast("Visuels découpés supprimés."); }
 async function deposer(file){
   const id=etat.tenue, r=trouverTenue(id); if(!r||!file) return;
   let ras=null; try{ ras=await rasteriser(file,file.type); }catch(e){ return toast("Ce fichier n'a pas pu être lu. Déposez un PDF ou une image (PNG, JPEG, WebP)."); }
@@ -681,7 +798,7 @@ function vueRencontres(){
   return h+legende;
 }
 const RAISON={conflit:"Le document se contredit selon le sens du déplacement",incertain:"Marqué incertain dans le document",ecart:"Écart net entre le document et le calcul",nouvelle:"Nouvelle tenue, proche du seuil"};
-function ligneKit(k){const c=clubs[k.club]; return `<span class="k">${thumb(k)}<span><b>${esc(c.court)}</b><span>${esc(k.type)} · ${esc(k.couleur)}</span></span></span>`;}
+function ligneKit(k){const c=clubs[k.club]; return `<span class="k">${kitV(k,52)}<span><b>${esc(c.court)}</b><span>${esc(k.type)} · ${esc(k.couleur)}</span></span></span>`;}
 function vueTrancher(){
   const tout=toutesPaires().filter(p=>p.aTrancher);
   const n={tous:tout.length,conflit:0,incertain:0,ecart:0,nouvelle:0}; tout.forEach(p=>p.raisons.forEach(r=>n[r]++));
@@ -701,7 +818,7 @@ function vueTenues(){
     h+=`<section class="club"><div class="id"><img src="${c.logo}" alt=""><div><h3>${esc(c.nom)}</h3><span class="eyebrow">${c.tenues.length} tenues</span></div></div><div class="kits">${c.tenues.map(k=>`<div class="kit"><div class="t"><b>${esc(k.type)}</b><span>${esc(k.couleur)}</span></div>
       <div class="m"><img src="${k.maillot.img}" alt="Maillot ${esc(k.type)} ${esc(c.court)}" loading="lazy"></div>
       <div class="sc"><img src="${k.short.img}" alt="Short" loading="lazy"><img src="${k.chaussettes.img}" alt="Chaussettes" loading="lazy"></div>
-      <div class="chips">${chips(k.maillot.pal)}${k.genere?`<span class="pill info" style="align-self:center">Visuel généré</span>`:""}</div></div>`).join("")}</div></section>`;
+      <div class="chips">${chips(k.maillot.pal)}${k.decoupe?`<span class="pill ok" style="align-self:center">Découpé du BAT</span>`:k.genere?`<span class="pill info" style="align-self:center">Visuel généré</span>`:""}</div></div>`).join("")}</div></section>`;
   }
   return h;
 }
@@ -719,7 +836,7 @@ function vueVisuels(){
   <div><div class="planche"><figure><canvas id="cv-maillot" width="354" height="420" role="img" aria-label="Maillot généré"></canvas><figcaption>Maillot</figcaption></figure>
     <figure><canvas id="cv-short" width="420" height="342" role="img" aria-label="Short généré"></canvas><figcaption>Short</figcaption></figure>
     <figure><canvas id="cv-chaussettes" width="321" height="420" role="img" aria-label="Chaussettes générées"></canvas><figcaption>Chaussettes</figcaption></figure></div>
-    <p class="note">Les aplats et les motifs géométriques sortent bien. Un graphisme propre à un club (imprimé, dégradé, motif en filigrane) ne peut pas être reconstruit à partir d'un gabarit : pour ces tenues, le visuel du catalogue sera recadré depuis le BAT.</p></div></div>`;
+    <p class="note">Les aplats et les motifs géométriques sortent bien. Un graphisme propre à un club (imprimé, dégradé, motif en filigrane) ne peut pas être reconstruit à partir d'un gabarit : pour ces tenues, découpez plutôt le maillot, le short et les chaussettes directement sur le BAT, depuis le dossier de la tenue.</p></div></div>`;
 }
 
 /* ---------- Export PDF : une ou deux pages par club ---------- */
@@ -745,6 +862,22 @@ function vueExport(){
     <div class="envoi" style="border:0;padding:0;background:none"><span id="x-resume">${sel.clubs.size} club${sel.clubs.size>1?"s":""} · ${sel.js.size?plages(sel.js):"aucune journée"} · ${n} déplacement${n>1?"s":""} · ${pages} page${pages>1?"s":""}</span>
       <span class="rang"><button class="btn" id="b-pdf" ${n?"":"disabled"}>PDF</button><button class="btn plein" id="b-ppt" ${n?"":"disabled"}>Générer le PowerPoint</button></span></div></div>`;
 }
+/* Mise en page d'une carte de rencontre : la plus grande taille de visuels qui tient dans la carte. */
+function gabaritCarte(cw,ch,nc,nr,conseil){
+  const pad=9, lab=15, fixe=28+lab+4+(conseil?22:6), lw=40;
+  for(let c=44;c>=12;c--){
+    const rw=c*1.6, rh=lw+rw+4, cell=(cw-2*pad-rh-(nc-1)*3)/nc; if(cell<16) continue;
+    let hw=Math.min(cell-2,48), hh=hw*1.55; const reste=ch-fixe-nr*c-(nr-1)*3;
+    if(hh>reste){ if(reste/1.55<hw*.8) continue; hh=reste; hw=hh/1.55; }
+    return {c,rw,rh,cell,hw,hh,lab,pad};
+  }
+  const rw=19, rh=lw+rw+4, cell=Math.max(14,(cw-2*pad-rh-(nc-1)*3)/nc), hw=Math.min(cell-2,20); return {c:12,rw,rh,cell,hw,hh:hw*1.55,lab,pad};
+}
+/* Dessine une tenue complète dans un cadre : en colonne (maillot, puis short et chaussettes) ou en ligne. */
+function tenueBox(draw,k,x,y,w,h,ligne){
+  if(ligne){ const mw=Math.min(h,w*.6); draw(k.maillot.img,x,y,mw,h); const sx=x+mw+1, sw=w-mw-1; draw(k.short.img,sx,y,sw,h*.5-.5); draw(k.chaussettes.img,sx,y+h*.5+.5,sw,h*.5-.5); }
+  else { const mh=Math.min(w,h*.64); draw(k.maillot.img,x,y,w,mh); const sy=y+mh+1, sh=h-mh-1; draw(k.short.img,x,sy,w*.52,sh); draw(k.chaussettes.img,x+w*.54,sy,w*.46,sh); }
+}
 let jspdfP=null;
 function chargerJspdf(){ if(!jspdfP) jspdfP=new Promise((ok,ko)=>{ const s=document.createElement("script"); s.src="lib/jspdf.umd.min.js"; s.onload=()=>window.jspdf?ok(window.jspdf):ko(new Error("jspdf")); s.onerror=ko; document.head.appendChild(s); }); return jspdfP; }
 const imgPdf={};
@@ -760,7 +893,7 @@ async function genererPdf(){
     info.textContent="Préparation des visuels…";
     const {jsPDF}=await chargerJspdf(); await chargerGabarits().catch(()=>{}); reconstruire();
     const cs=Object.values(clubs).filter(c=>c.comp===etat.comp&&sel.clubs.has(c.id)), srcs=new Set();
-    for(const c of Object.values(clubs).filter(c=>c.comp===etat.comp)){ srcs.add(c.logo); c.tenues.forEach(k=>srcs.add(k.maillot.img)); }
+    for(const c of Object.values(clubs).filter(c=>c.comp===etat.comp)){ srcs.add(c.logo); c.tenues.forEach(k=>{srcs.add(k.maillot.img); srcs.add(k.short.img); srcs.add(k.chaussettes.img);}); }
     const I={}; for(const s of srcs) I[s]=await imagePdf(s); I.lnr=await imagePdf("img/lnr-logo-hd.png",900);
     const W=960, H=540, M=28, doc=new jsPDF({orientation:"landscape",unit:"pt",format:[W,H],compress:true});
     const C={ink:[18,24,33],muted:[90,101,115],line:[211,217,224],accent:[28,61,184],ok:[18,110,68],okb:[220,240,229],ko:[173,36,28],kob:[248,220,217],doute:[138,88,0],douteb:[251,234,198],fond:[245,247,249],bleu:[0,35,103],rouge:[255,0,77],blanc:[255,255,255],clair:[205,214,236]};
@@ -782,7 +915,7 @@ async function genererPdf(){
       police(50,true); tc("blanc"); doc.text(titre,tx,200); police(28,false); doc.text("Choix des tenues en déplacement",tx,238);
       col("rouge",true); doc.rect(tx,256,64,6,"F");
       police(11); tc("clair");
-      const lignes=[`Clubs : ${cs.length===Object.values(clubs).filter(c=>c.comp===etat.comp).length?"tous":cs.map(c=>c.court).join(", ")}`,`Journées : ${plages(sel.js)}`,"Pour chaque déplacement : en haut, les maillots du club recevant ; à gauche, ceux du club visiteur.","Case verte : maillots compatibles. Case rouge : à éviter. Case orange : paire pas encore tranchée par la LNR."];
+      const lignes=[`Clubs : ${cs.length===Object.values(clubs).filter(c=>c.comp===etat.comp).length?"tous":cs.map(c=>c.court).join(", ")}`,`Journées : ${plages(sel.js)}`,"Pour chaque déplacement : en haut, les tenues du club recevant ; à gauche, celles du club visiteur.","Case verte : tenues compatibles. Case rouge : à éviter. Case orange : paire pas encore tranchée par la LNR."];
       let y=292; for(const l of lignes){ for(const x of doc.splitTextToSize(l,W-tx-M-10)){ doc.text(x,tx,y); y+=16; } y+=3; }
       legende(tx,y+16,true); police(9); tc("clair"); doc.text(`Document généré le ${today} depuis la plateforme Tenues de jeu.`,tx,H-40);
     }
@@ -798,21 +931,19 @@ async function genererPdf(){
         police(24,true); tc("blanc"); doc.text(V.nom,M+56,38); police(9.5); tc("clair"); doc.text(`Choix des tenues en déplacement · ${titre}`,M+57,54);
         const lw2=I.lnr?58*I.lnr.w/I.lnr.h:30; if(I.lnr) doc.addImage(I.lnr.data,"JPEG",W-M-lw2,6,lw2,58,undefined,"FAST");
         doc.text(`${lot.length} déplacement${lot.length>1?"s":""} sur ${tousDep}${ds.length>PAR_PAGE?` · page ${p/PAR_PAGE+1} sur ${Math.ceil(ds.length/PAR_PAGE)} pour ce club`:""}`,W-M-lw2-16,38,{align:"right"});
-        doc.text("En haut : maillots du club recevant. À gauche : vos maillots.",W-M-lw2-16,54,{align:"right"});
+        doc.text("En haut : tenues du club recevant. À gauche : vos tenues.",W-M-lw2-16,54,{align:"right"});
         const gx=12, gy=12, cw=(W-2*M-3*gx)/4, ch=(H-86-36-gy)/2;
         lot.forEach((m,i)=>{
           const R=clubs[m.dom], x=M+(i%4)*(cw+gx), y=86+Math.floor(i/4)*(ch+gy), pad=9;
           col("line"); doc.setLineWidth(.7); doc.roundedRect(x,y,cw,ch,5,5,"S");
           police(13,true); tc("rouge"); doc.text("J"+m.j,x+pad,y+19); const wj=doc.getTextWidth("J"+m.j);
           police(11,true); tc("ink"); doc.text(coupe("Chez "+R.court,cw-2*pad-wj-8)[0],x+pad+wj+7,y+19);
-          const nc=R.tenues.length, nr=V.tenues.length, rh=64, top=y+28, labH=16;
-          const cell=Math.min(40,(cw-2*pad-rh-(nc-1)*3)/nc), cellH=Math.min(30,(ch-(top-y)-30-labH-6-(sel.conseil?18:4)-(nr-1)*3)/nr);
-          const x0=x+pad+rh, th=Math.min(30,cell-4);
-          R.tenues.forEach((k,c)=>{ const cx=x0+c*(cell+3); imgBox(k.maillot.img,cx+(cell-th)/2,top,th,th); police(6.2); tc("muted"); coupe(k.couleur||k.type,cell+2,2).forEach((l,n)=>doc.text(l,cx+cell/2,top+th+7+n*7,{align:"center"})); });
-          const y0=top+th+labH+4;
-          V.tenues.forEach((r,ri)=>{ const ry=y0+ri*(cellH+3), tw=Math.min(24,cellH-2);
-            imgBox(r.maillot.img,x+pad+rh-tw-3,ry+(cellH-tw)/2,tw,tw); police(6.2); tc("muted"); coupe(r.couleur||r.type,rh-tw-6,3).forEach((l,n,a)=>doc.text(l,x+pad,ry+cellH/2-(a.length-1)*3.5+2+n*7));
-            R.tenues.forEach((k,c)=>{ const v=verdict(r.id,k.id).v, cx=x0+c*(cell+3); col(v+"b",true); doc.roundedRect(cx,ry,cell,cellH,2.5,2.5,"F"); marque(v,cx+cell/2,ry+cellH/2,Math.min(cell,cellH)*.62); }); });
+          const G=gabaritCarte(cw,ch,R.tenues.length,V.tenues.length,sel.conseil), top=y+28, x0=x+pad+G.rh, cell=G.cell, cellH=G.c;
+          R.tenues.forEach((k,c)=>{ const cx=x0+c*(cell+3); tenueBox(imgBox,k,cx+(cell-G.hw)/2,top,G.hw,G.hh); police(6.2); tc("muted"); coupe(k.couleur||k.type,cell+2,2).forEach((l,n)=>doc.text(l,cx+cell/2,top+G.hh+7+n*7,{align:"center"})); });
+          const y0=top+G.hh+G.lab+4;
+          V.tenues.forEach((r,ri)=>{ const ry=y0+ri*(cellH+3);
+            tenueBox(imgBox,r,x+pad+G.rh-G.rw-3,ry,G.rw,cellH,true); police(6.2); tc("muted"); coupe(r.couleur||r.type,G.rh-G.rw-6,3).forEach((l,n,a)=>doc.text(l,x+pad,ry+cellH/2-(a.length-1)*3.5+2+n*7));
+            R.tenues.forEach((k,c)=>{ const v=verdict(r.id,k.id).v, cx=x0+c*(cell+3); col(v+"b",true); doc.roundedRect(cx,ry,cell,cellH,2.5,2.5,"F"); marque(v,cx+cell/2,ry+cellH/2,Math.min(cell,cellH)*.55); }); });
           if(sel.conseil){ const dom=R.tenues[0], okk=V.tenues.filter(t=>verdict(t.id,dom.id).v==="ok").map(t=>abr(t.type)), dt=V.tenues.filter(t=>verdict(t.id,dom.id).v==="doute").map(t=>abr(t.type));
             police(7); tc(okk.length||dt.length?"muted":"ko"); coupe(`Si ${R.court} joue en ${dom.type} : ${okk.length?okk.join(", "):dt.length?"rien de sûr":"aucune tenue compatible"}${dt.length?" (à trancher : "+dt.join(", ")+")":""}`,cw-2*pad,2).forEach((l,n)=>doc.text(l,x+pad,y+ch-14+n*8)); }
         });
@@ -834,7 +965,7 @@ async function genererPpt(){
     info.textContent="Préparation des visuels…";
     const PptxGenJS=await chargerPpt(); await chargerGabarits().catch(()=>{}); reconstruire();
     const cs=Object.values(clubs).filter(c=>c.comp===etat.comp&&sel.clubs.has(c.id)), srcs=new Set();
-    for(const c of Object.values(clubs).filter(c=>c.comp===etat.comp)){ srcs.add(c.logo); c.tenues.forEach(k=>srcs.add(k.maillot.img)); }
+    for(const c of Object.values(clubs).filter(c=>c.comp===etat.comp)){ srcs.add(c.logo); c.tenues.forEach(k=>{srcs.add(k.maillot.img); srcs.add(k.short.img); srcs.add(k.chaussettes.img);}); }
     const I={}; for(const s of srcs) I[s]=await imagePdf(s); I.lnr=await imagePdf("img/lnr-logo-hd.png",900);
     const P=new PptxGenJS(); P.layout="LAYOUT_WIDE"; P.author="LNR"; P.company="Ligue Nationale de Rugby";
     const titre=`${etat.comp} ${D.saison}`, today=new Date().toLocaleDateString("fr-FR"); P.title=`${titre} · Choix des tenues en déplacement`;
@@ -859,7 +990,7 @@ async function genererPpt(){
       texte(sl,titre,tx,160,W-tx-M,50,{fontSize:50,bold:true,color:C.blanc}); texte(sl,"Choix des tenues en déplacement",tx,212,W-tx-M,34,{fontSize:28,color:C.blanc});
       sl.addShape(P.ShapeType.rect,{x:i(tx),y:i(256),w:i(64),h:i(6),fill:{color:C.rouge},line:{color:C.rouge,width:0}});
       const tous=cs.length===Object.values(clubs).filter(c=>c.comp===etat.comp).length;
-      const lignes=[`Clubs : ${tous?"tous":cs.map(c=>c.court).join(", ")}`,`Journées : ${plages(sel.js)}`,"Pour chaque déplacement : en haut, les maillots du club recevant ; à gauche, ceux du club visiteur.","Case verte : maillots compatibles. Case rouge : à éviter. Case orange : paire pas encore tranchée par la LNR."];
+      const lignes=[`Clubs : ${tous?"tous":cs.map(c=>c.court).join(", ")}`,`Journées : ${plages(sel.js)}`,"Pour chaque déplacement : en haut, les tenues du club recevant ; à gauche, celles du club visiteur.","Case verte : tenues compatibles. Case rouge : à éviter. Case orange : paire pas encore tranchée par la LNR."];
       sl.addText(lignes.map(t=>({text:t,options:{breakLine:true,paraSpaceAfter:5}})),{x:i(tx),y:i(280),w:i(W-tx-M),h:i(120),fontFace:F,fontSize:11,color:C.clair,margin:0,valign:"top"});
       legende(sl,tx,420,true); texte(sl,`Document généré le ${today} depuis la plateforme Tenues de jeu.`,tx,H-50,W-tx-M,16,{fontSize:9,color:C.clair});
     }
@@ -876,19 +1007,17 @@ async function genererPpt(){
         texte(sl,V.nom,M+56,16,520,28,{fontSize:24,bold:true,color:C.blanc}); texte(sl,`Choix des tenues en déplacement · ${titre}`,M+57,46,520,14,{fontSize:9.5,color:C.clair});
         const lw2=logo(sl,W-M-58*(I.lnr?I.lnr.w/I.lnr.h:.53),6,58);
         texte(sl,`${lot.length} déplacement${lot.length>1?"s":""} sur ${tousDep}${ds.length>PAR_PAGE?` · ${p/PAR_PAGE+1}/${Math.ceil(ds.length/PAR_PAGE)} pour ce club`:""}`,W-M-lw2-16-420,28,420,14,{fontSize:9.5,color:C.clair,align:"right"});
-        texte(sl,"En haut : maillots du club recevant. À gauche : vos maillots.",W-M-lw2-16-420,46,420,14,{fontSize:9.5,color:C.clair,align:"right"});
+        texte(sl,"En haut : tenues du club recevant. À gauche : vos tenues.",W-M-lw2-16-420,46,420,14,{fontSize:9.5,color:C.clair,align:"right"});
         const gx=12, gy=12, cw=(W-2*M-3*gx)/4, ch=(H-86-36-gy)/2;
         lot.forEach((m,k)=>{
           const R=clubs[m.dom], x=M+(k%4)*(cw+gx), y=86+Math.floor(k/4)*(ch+gy), pad=9;
           sl.addShape(P.ShapeType.roundRect,{x:i(x),y:i(y),w:i(cw),h:i(ch),rectRadius:.06,fill:{color:C.blanc},line:{color:C.line,width:.7}});
           sl.addText([{text:"J"+m.j+"  ",options:{color:C.rouge,bold:true,fontSize:13}},{text:coupe("Chez "+R.court,cw-2*pad-40,11),options:{color:C.ink,bold:true,fontSize:11}}],{x:i(x+pad),y:i(y+7),w:i(cw-2*pad),h:i(18),fontFace:F,margin:0,valign:"middle"});
-          const nc=R.tenues.length, nr=V.tenues.length, rh=64, top=y+28, labH=16;
-          const cell=Math.min(40,(cw-2*pad-rh-(nc-1)*3)/nc), cellH=Math.min(30,(ch-(top-y)-30-labH-6-(sel.conseil?18:4)-(nr-1)*3)/nr);
-          const x0=x+pad+rh, th=Math.min(30,cell-4);
-          R.tenues.forEach((t,c)=>{ const cx=x0+c*(cell+3); imgBox(sl,t.maillot.img,cx+(cell-th)/2,top,th,th); texte(sl,coupe(t.couleur||t.type,cell+2,6.2,2),cx-3,top+th+1,cell+6,16,{fontSize:6.2,color:C.muted,align:"center",valign:"top"}); });
-          const y0=top+th+labH+4;
-          V.tenues.forEach((r,ri)=>{ const ry=y0+ri*(cellH+3), tw=Math.min(24,cellH-2);
-            imgBox(sl,r.maillot.img,x+pad+rh-tw-3,ry+(cellH-tw)/2,tw,tw); texte(sl,coupe(r.couleur||r.type,rh-tw-6,6.2,3),x+pad,ry,rh-tw-6,cellH,{fontSize:6.2,color:C.muted});
+          const G=gabaritCarte(cw,ch,R.tenues.length,V.tenues.length,sel.conseil), top=y+28, x0=x+pad+G.rh, cell=G.cell, cellH=G.c, dess=(s,a,b2,w,h)=>imgBox(sl,s,a,b2,w,h);
+          R.tenues.forEach((t,c)=>{ const cx=x0+c*(cell+3); tenueBox(dess,t,cx+(cell-G.hw)/2,top,G.hw,G.hh); texte(sl,coupe(t.couleur||t.type,cell+2,6.2,2),cx-3,top+G.hh+1,cell+6,16,{fontSize:6.2,color:C.muted,align:"center",valign:"top"}); });
+          const y0=top+G.hh+G.lab+4;
+          V.tenues.forEach((r,ri)=>{ const ry=y0+ri*(cellH+3);
+            tenueBox(dess,r,x+pad+G.rh-G.rw-3,ry,G.rw,cellH,true); texte(sl,coupe(r.couleur||r.type,G.rh-G.rw-6,6.2,3),x+pad,ry,G.rh-G.rw-6,cellH,{fontSize:6.2,color:C.muted});
             R.tenues.forEach((t,c)=>{ const v=verdict(r.id,t.id).v; caseV(sl,v,x0+c*(cell+3),ry,cell,cellH,Math.max(9,Math.min(cell,cellH)*.5)); }); });
           if(sel.conseil){ const dom=R.tenues[0], okk=V.tenues.filter(t=>verdict(t.id,dom.id).v==="ok").map(t=>abr(t.type)), dt=V.tenues.filter(t=>verdict(t.id,dom.id).v==="doute").map(t=>abr(t.type));
             texte(sl,coupe(`Si ${R.court} joue en ${dom.type} : ${okk.length?okk.join(", "):dt.length?"rien de sûr":"aucune tenue compatible"}${dt.length?" (à trancher : "+dt.join(", ")+")":""}`,cw-2*pad,7,2),x+pad,y+ch-20,cw-2*pad,16,{fontSize:7,color:okk.length||dt.length?C.muted:C.ko,valign:"top"}); }
@@ -908,6 +1037,11 @@ function ouvrirDlg(type,arg){ etat.dlg={type,arg}; rendreDlg(); const d=$("#fich
 function rendreDlg(){
   const g=etat.dlg; if(!g) return; const d=$("#fiche");
   if(g.type==="paire") return rendreFiche(g.arg[0],g.arg[1]);
+  if(g.type==="ordre"){ const C=clubDe(g.arg); if(!C) return; const ts=tenuesDe(C), L=g.liste;
+    d.innerHTML=`<div class="fiche"><div><div class="eyebrow">Tenues</div><h3 id="fiche-titre">Noms et ordre · ${esc(C.nom)}</h3></div>
+      <p class="note" style="margin:0">Cet ordre est repris dans les matrices, les exports et l'espace club. La tenue 1 sert de référence pour la ligne « Si le club recevant joue en … ».</p>
+      <div class="ordre-liste">${L.map((t,i)=>{ const T=ts.find(x=>x.id===t.id); return `<div class="l"><b>${i+1}</b>${T?thumbT(T):""}<input type="text" data-ordre-nom="${i}" value="${esc(t.type)}" maxlength="40" aria-label="Nom de la tenue ${i+1}"><span class="rang"><button class="btn petit" data-ordre-haut="${i}" ${i?"":"disabled"} aria-label="Monter">↑</button><button class="btn petit" data-ordre-bas="${i}" ${i<L.length-1?"":"disabled"} aria-label="Descendre">↓</button></span></div>`; }).join("")}</div>
+      <footer><button class="btn lien" data-fermer>Annuler</button><div class="rang"><button class="btn" data-ordre-num>Numéroter : Tenue 1, 2, 3…</button><button class="btn plein" data-ordre-save="${C.id}">Enregistrer</button></div></footer></div>`; return; }
   if(g.type==="lien"){ const C=clubDe(g.arg); if(!C) return; const j=liens[C.id];
     d.innerHTML=`<div class="fiche"><div><div class="eyebrow">Espace club</div><h3 id="fiche-titre">${esc(C.nom)}</h3></div>
       ${j?`<p class="note" style="margin:0">Transmettez ce lien au club. Toute personne qui le détient peut déposer des tenues au nom du club et voir l'état de ses dossiers.</p><input type="text" id="l-url" readonly value="${esc(urlClub(j))}" aria-label="Lien de l'espace club">`:`<p class="note" style="margin:0">Ce club n'a pas encore de lien.</p>`}
@@ -928,7 +1062,7 @@ function rendreDlg(){
 function rendreFiche(a,b){
   const A=kits[a], B=kits[b]; if(!A||!B) return $("#fiche").close(); const v=verdict(a,b), G=D.algo;
   const pct=x=>Math.max(0,Math.min(100,x*100)).toFixed(1)+"%";
-  const face=k=>`<div class="face"><img src="${k.maillot.img}" alt=""><b>${esc(clubs[k.club].nom)}</b><span>${esc(k.type)} · ${esc(k.couleur)}</span><div class="chips">${chips(k.maillot.pal,3)}</div></div>`;
+  const face=k=>`<div class="face">${kitV(k,124)}<b>${esc(clubs[k.club].nom)}</b><span>${esc(k.type)} · ${esc(k.couleur)}</span><div class="chips">${chips(k.maillot.pal,3)}</div></div>`;
   const refTxt=!v.ref?"Paire absente du document":v.ref==="conflit"?"✓ dans un sens, ✕ dans l'autre":LIB[v.refV]+(v.ref.endsWith("?")?" (marqué incertain)":"");
   const decTxt=v.dec?`${LIB[v.dec.v]}, le ${dateFr(v.dec.at)}${qui(v.dec.by)?" par "+esc(qui(v.dec.by)):""}`:v.aTrancher?"À trancher : la case reste orange tant que vous n'avez pas choisi":"Aucune : le verdict vient du "+(v.src==="document"?"document":"calcul");
   $("#fiche").innerHTML=`<div class="fiche">
@@ -981,8 +1115,8 @@ let compteActuel="";
 /* ---------- Événements ---------- */
 function aller(v){ if(etat.view==="dossier"&&modifie){ toast("Saisie non enregistrée abandonnée."); } etat.view=v; try{history.replaceState(null,"","#"+v);}catch(_){ } rendre(); window.scrollTo(0,0); }
 document.addEventListener("click",e=>{
-  if(e.target.id==="cv-bat"&&apercu&&!lecture){ const cv=e.target, r=cv.getBoundingClientRect(), x=Math.floor((e.clientX-r.left)*cv.width/r.width), y=Math.floor((e.clientY-r.top)*cv.height/r.height);
-    try{ const p=cv.getContext("2d").getImageData(x,y,1,1).data, hex="#"+[p[0],p[1],p[2]].map(v=>v.toString(16).padStart(2,"0")).join(""); brouillon.couleurs[pipette]=hex; brouillon.aCouleurs=true; modifie=true; const i=$("#d-"+pipette); if(i) i.value=hex; dessiner("ap-",brouillon.couleurs); majEnreg(); toast(`Couleur ${hex.toUpperCase()} relevée.`);}catch(_){ } return; }
+  if(e.target.id==="cv-bat"&&apercu&&!lecture){ if(glisseFini){ glisseFini=false; return; } const cv=e.target, r=cv.getBoundingClientRect(), x=Math.floor((e.clientX-r.left)*cv.width/r.width), y=Math.floor((e.clientY-r.top)*cv.height/r.height);
+    try{ const p=apercu.canvas.getContext("2d").getImageData(x,y,1,1).data, hex="#"+[p[0],p[1],p[2]].map(v=>v.toString(16).padStart(2,"0")).join(""); brouillon.couleurs[pipette]=hex; brouillon.aCouleurs=true; modifie=true; const i=$("#d-"+pipette); if(i) i.value=hex; dessiner("ap-",brouillon.couleurs); majEnreg(); toast(`Couleur ${hex.toUpperCase()} relevée.`);}catch(_){ } return; }
   const t=e.target.closest("button"); if(!t) return; const ds=t.dataset;
   if(ds.view) return aller(ds.view);
   if(ds.comp){etat.comp=ds.comp; if(etat.view==="dossier") etat.view="suivi"; try{localStorage.setItem("tenues.comp",etat.comp);}catch(_){ } return rendre();}
@@ -1023,12 +1157,28 @@ document.addEventListener("click",e=>{
     etat.comp=$("#n-comp").value; ecrireClub(id,{nom:nom.slice(0,80),court:nom.slice(0,80),comp:etat.comp}); return $("#fiche").close(); }
   if(ds.ajoutTenue){ const C=clubDe(ds.ajoutTenue), ts=tenuesDe(C), ordre=Math.max(...ts.map(t=>t.ordre),-1)+1, id=C.id+".t"+(ordre+1);
     dbTenues[id]={club:C.id,comp:C.comp,type:ordre<3?TYPES[ordre]:"Tenue "+(ordre+1),ordre}; return ouvrirDossier(id); }
+  if(ds.piece){ decoupe.part=ds.piece; dessinerCadres(); return majDecoupe(); }
+  if("visuelsSave" in ds) return enregistrerVisuels();
+  if("visuelsSuppr" in ds) return supprimerVisuels();
+  if(ds.ordre){ const C=clubDe(ds.ordre); if(!C) return; etat.dlg={type:"ordre",arg:C.id,liste:tenuesDe(C).map(T=>({id:T.id,type:T.type}))}; rendreDlg(); const dl=$("#fiche"); if(!dl.open) dl.showModal(); return; }
+  if(ds.ordreHaut||ds.ordreBas){ const L=etat.dlg.liste, i=+(ds.ordreHaut||ds.ordreBas), j=ds.ordreHaut?i-1:i+1; if(j<0||j>=L.length) return; [L[i],L[j]]=[L[j],L[i]]; return rendreDlg(); }
+  if("ordreNum" in ds){ etat.dlg.liste.forEach((t,i)=>t.type="Tenue "+(i+1)); return rendreDlg(); }
+  if(ds.ordreSave) return enregistrerOrdre(ds.ordreSave);
   if(ds.a&&ds.b) return ouvrirDlg("paire",[ds.a,ds.b]);
 });
+async function enregistrerOrdre(cid){
+  const C=clubDe(cid), L=etat.dlg.liste; if(!C) return; let n=0;
+  $("#fiche").close();
+  for(let i=0;i<L.length;i++){ const T=tenuesDe(C).find(t=>t.id===L[i].id); if(!T) continue; const nom=(L[i].type||"").trim().slice(0,40)||T.type;
+    if(T.type===nom&&T.ordre===i) continue; n++;
+    const ok=await ecrireTenue(T.id,d=>{d.type=nom;d.ordre=i;},`Tenue ${i+1} : « ${nom} »${T.type!==nom?` (anciennement « ${T.type} »)`:""}`); if(!ok) return; }
+  toast(n?"Noms et ordre des tenues enregistrés.":"Aucun changement.");
+}
 function majEnreg(){ const b=$("[data-enregistrer]"); if(b) b.disabled=!modifie; }
 document.addEventListener("input",e=>{
   const t=e.target, ds=t.dataset||{};
   if(ds.gen){GEN[ds.gen]=t.value; return dessiner("cv-",GEN);}
+  if(ds.ordreNom!=null&&etat.dlg&&etat.dlg.liste){ etat.dlg.liste[+ds.ordreNom].type=t.value; return; }
   if(!brouillon) return;
   if(ds.co){ brouillon.couleurs[ds.co]=t.value; brouillon.aCouleurs=true; modifie=true; dessiner("ap-",brouillon.couleurs); return majEnreg(); }
   if(ds.eq){ brouillon.equip[ds.eq]=t.value; modifie=true; return majEnreg(); }

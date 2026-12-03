@@ -1,4 +1,4 @@
-# Tenues de jeu LNR · V0.3.3
+# Tenues de jeu LNR · V0.3.4
 
 Site de dépôt, de validation et de compatibilité des tenues de jeu (TOP 14 et PRO D2).
 Cette version contient **l'admin** (suivi, validation, paires à trancher, matrices, catalogue, visuels)
@@ -6,6 +6,17 @@ et **l'espace club** : un lien secret par club, pour déposer ses tenues et suiv
 La V0.3.0 ajoute l'**export** PDF ou PowerPoint des matrices (onglet Export) et l'affichage en **orange**
 des paires encore à trancher.
 Les options par déplacement, publiées depuis l'admin, arrivent dans la version suivante.
+
+## V0.3.4
+
+- Visuels découpés sur le BAT : dans le dossier d'une tenue, tracez un cadre autour du maillot, du short et des chaussettes
+  sur le BAT. Le fond est retiré, le visuel remplace celui du catalogue ou le gabarit recoloré, et les couleurs du maillot
+  sont relevées sur ce visuel pour le calcul de compatibilité. Les visuels sont enregistrés dans la fiche de la tenue.
+- Noms et ordre des tenues : bouton « Noms et ordre » sur chaque club (onglet Suivi). L'ordre est repris dans les matrices,
+  les exports et l'espace club.
+- Tenue complète (maillot, short, chaussettes) dans les matrices, la liste « À trancher », la fiche d'une paire et les
+  exports PDF et PowerPoint, avec des visuels agrandis.
+Rien à faire dans Supabase.
 
 ## V0.3.3
 

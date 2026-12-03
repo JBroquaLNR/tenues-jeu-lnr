@@ -331,7 +331,7 @@ dialog::backdrop{background:rgba(8,12,18,.55)}
 <header class="marque"><div class="wrap entete ident" id="entete"><img class="logo-lnr" src="img/lnr-logo.png" alt="Ligue Nationale de Rugby"><div><div class="eyebrow">Tenues de jeu</div><h1>Espace club</h1></div></div></header>
 <div class="wrap" style="padding-top:22px">
   <main id="main"><p class="vide-etat">Chargement…</p></main>
-  <footer class="pied" style="padding-top:28px">Tenues de jeu LNR · V0.3.3</footer>
+  <footer class="pied" style="padding-top:28px">Tenues de jeu LNR · V0.3.4</footer>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="config.js"></script>
@@ -375,7 +375,7 @@ function storeLocal(){
 /* ---------- Les tenues du club : catalogue + dépôts + tenues attendues ---------- */
 function tenues(){
   const stat=(D.clubs.find(c=>c.id===club.id)||{tenues:[]}).tenues, out=[], vus={};
-  stat.forEach((k,i)=>{ const suff=k.id.split(".").pop(); out.push({suff,type:k.type,ordre:i,statique:k,doc:docs[k.id]||{}}); vus[k.id]=1; });
+  stat.forEach((k,i)=>{ const suff=k.id.split(".").pop(), d=docs[k.id]||{}; out.push({suff,type:d.type||k.type,ordre:d.ordre==null?i:d.ordre,statique:k,doc:d}); vus[k.id]=1; });
   for(const id in docs){ if(vus[id]) continue; const d=docs[id], suff=id.split(".").pop(); out.push({suff,type:d.type||"Tenue",ordre:d.ordre==null?9:d.ordre,doc:d}); vus[id]=1; }
   const n=ATTENDU[club.comp]||2;
   for(let i=0;i<n;i++){ if(out.some(t=>t.ordre===i)) continue; out.push({suff:SUFF[i],type:["Domicile","Extérieur",club.comp==="TOP 14"?"Third":"Tenue 3"][i],ordre:i,doc:{},attendu:true}); }
