@@ -143,6 +143,11 @@ main{padding-block:22px 64px}
 .kit .m img{max-height:150px;max-width:100%;object-fit:contain}
 .kit .sc{display:flex;flex-direction:column;gap:6px;align-items:center}
 .kit .sc img{max-height:68px;max-width:74px;object-fit:contain}
+.kit>button{grid-column:1/-1}
+.kit.hors{border-style:dashed;background:var(--surface-2);color:var(--ink)}
+.kit.hors .m{grid-column:1/-1;height:110px}
+.kit.hors .m img{max-height:110px}
+.kit .chips{grid-column:1/-1}
 .chips{grid-column:1/-1;display:flex;gap:5px;flex-wrap:wrap;border-top:1px solid var(--planche-line);padding-top:8px}
 .chip{display:flex;flex-direction:column;width:52px;border:1px solid #c9cfd7;background:#fff}
 .chip i{display:block;height:20px}
@@ -357,7 +362,7 @@ dialog::backdrop{background:rgba(8,12,18,.55)}
 
 <main class="wrap" id="main"><p class="vide-etat">Chargement des tenues de la saison…</p></main>
 
-<footer class="wrap pied">Tenues de jeu LNR · V0.3.4</footer>
+<footer class="wrap pied">Tenues de jeu LNR · V0.3.5</footer>
 <dialog id="fiche" aria-labelledby="fiche-titre"></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 
@@ -420,6 +425,12 @@ function avecVisuels(d,base){
   return Object.assign({},base,{decoupe:true,genere:false,maillot:{img:v.maillot.img,pal:v.maillot.pal},
     short:{img:(v.short&&v.short.img)||base.short.img},chaussettes:{img:(v.chaussettes&&v.chaussettes.img)||base.chaussettes.img}});
 }
+/* Une tenue ajoutée sur la plateforme entre dans les matrices dès qu'elle a des couleurs ou des visuels découpés,
+   sauf si son design est à corriger. Tant qu'elle n'est pas validée, elle est signalée dans l'onglet Tenues. */
+function dansMatrices(d){ if(d.design&&d.design.statut==="corriger") return false; return !!((d.couleurs&&d.couleurs.m1)||aVisuels(d)); }
+/* Couleurs du gabarit : celles saisies, sinon celles relevées sur le maillot découpé (pour le short et les chaussettes à défaut de découpe). */
+function couleursDe(d){ if(d.couleurs&&d.couleurs.m1) return d.couleurs; const p=(d.visuels.maillot.pal||[]).map(x=>x.hex), a=p[0]||"#ffffff", b=p[1]||a;
+  return {m1:a,m2:b,motif:"uni",s1:a,c1:a,c2:b}; }
 function reconstruire(){
   clubs={}; kits={};
   for(const c of D.clubs){
@@ -427,11 +438,11 @@ function reconstruire(){
     c.tenues.forEach((k,i)=>{ const d=dbTenues[k.id]||{}; L.push(Object.assign(avecVisuels(d,k),{type:d.type||k.type,_o:d.ordre==null?i:d.ordre})); });
     for(const id in dbTenues){const d=dbTenues[id];
       if(d.club!==c.id||c.tenues.some(k=>k.id===id)) continue;
-      if(!(d.design&&d.design.statut==="valide")) continue;
-      const co=d.couleurs||{}; if(!co.m1&&!aVisuels(d)) continue;
-      const base={id,type:d.type||"Tenue",couleur:co.nom||"saisie sur la plateforme",genere:true,couleurs:co,
-        maillot:{img:co.m1?vignette("maillot",co):PIXEL,pal:co.m1?palDe(co):[]},short:{img:co.m1?vignette("short",co):PIXEL},chaussettes:{img:co.m1?vignette("chaussettes",co):PIXEL}};
-      L.push(Object.assign(avecVisuels(d,base),{_o:d.ordre==null?9:d.ordre}));
+      if(!dansMatrices(d)) continue;
+      const co=couleursDe(d);
+      const base={id,type:d.type||"Tenue",couleur:(d.couleurs&&d.couleurs.nom)||"saisie sur la plateforme",genere:true,couleurs:co,
+        maillot:{img:vignette("maillot",co),pal:palDe(co)},short:{img:vignette("short",co)},chaussettes:{img:vignette("chaussettes",co)}};
+      L.push(Object.assign(avecVisuels(d,base),{_o:d.ordre==null?9:d.ordre,nonValide:!(d.design&&d.design.statut==="valide")}));
     }
     L.sort((a,b)=>a._o-b._o);
     const C=Object.assign({},c,{tenues:L});
@@ -812,15 +823,21 @@ function vueTrancher(){
     <div class="actions">${lecture?"":`<button class="btn ok" data-decide="ok" data-k="${p.k}">Compatible</button><button class="btn ko" data-decide="ko" data-k="${p.k}">À éviter</button>`}<button class="btn" data-a="${a}" data-b="${b}">Voir</button></div></div>`}).join("")}</div>`;
 }
 function vueTenues(){
-  const cs=Object.values(clubs).filter(c=>c.comp===etat.comp);
-  let h=`<div class="view-head"><div><h2>Tenues</h2><p>Les ${cs.reduce((n,c)=>n+c.tenues.length,0)} tenues de ${etat.comp} prises en compte dans les matrices. Les pastilles sont les couleurs du maillot avec leur part de surface : c'est sur elles que repose le calcul de proximité.</p></div></div>`;
-  for(const c of cs){
-    h+=`<section class="club"><div class="id"><img src="${c.logo}" alt=""><div><h3>${esc(c.nom)}</h3><span class="eyebrow">${c.tenues.length} tenues</span></div></div><div class="kits">${c.tenues.map(k=>`<div class="kit"><div class="t"><b>${esc(k.type)}</b><span>${esc(k.couleur)}</span></div>
-      <div class="m"><img src="${k.maillot.img}" alt="Maillot ${esc(k.type)} ${esc(c.court)}" loading="lazy"></div>
+  const cs=listeClubs(etat.comp); let n=0, hors=0;
+  const blocs=cs.map(C=>{ const ts=tenuesDe(C);
+    const cartes=ts.map(T=>{ const k=kits[T.id];
+      if(k){ n++; return `<div class="kit"><div class="t"><b>${esc(T.type)}</b><span>${esc(k.couleur)}</span></div>
+      <div class="m"><img src="${k.maillot.img}" alt="Maillot ${esc(T.type)} ${esc(C.court)}" loading="lazy"></div>
       <div class="sc"><img src="${k.short.img}" alt="Short" loading="lazy"><img src="${k.chaussettes.img}" alt="Chaussettes" loading="lazy"></div>
-      <div class="chips">${chips(k.maillot.pal)}${k.decoupe?`<span class="pill ok" style="align-self:center">Découpé du BAT</span>`:k.genere?`<span class="pill info" style="align-self:center">Visuel généré</span>`:""}</div></div>`).join("")}</div></section>`;
-  }
-  return h;
+      <div class="chips">${chips(k.maillot.pal)}${k.decoupe?`<span class="pill ok" style="align-self:center">Découpé du BAT</span>`:k.genere?`<span class="pill info" style="align-self:center">Visuel généré</span>`:""}${k.nonValide?`<span class="pill doute" style="align-self:center">Design pas encore validé</span>`:""}</div>
+      ${lecture?"":`<button class="btn petit" data-ouvrir="${T.id}" style="justify-self:start">Ouvrir</button>`}</div>`; }
+      hors++; const d=T.doc, raison=statutDesign(T)==="attendu"?"BAT non reçu":statutDesign(T)==="corriger"?"Design à corriger":"Découpez les visuels sur le BAT ou renseignez les couleurs";
+      return `<div class="kit hors"><div class="t"><b>${esc(T.type)}</b><span>${esc((d.couleurs&&d.couleurs.nom)||"")}</span></div>
+      <div class="m">${aVisuels(d)?`<img src="${d.visuels.maillot.img}" alt="">`:`<span class="note" style="margin:0">Pas de visuel</span>`}</div>
+      <div class="chips"><span class="pill doute">Hors matrices : ${raison}</span></div>
+      ${lecture?"":`<button class="btn petit" data-ouvrir="${T.id}" style="justify-self:start">Ouvrir</button>`}</div>`; }).join("");
+    return `<section class="club"><div class="id">${C.logo?`<img src="${C.logo}" alt="">`:""}<div><h3>${esc(C.nom)}</h3><span class="eyebrow">${ts.length} tenue${ts.length>1?"s":""}</span></div></div><div class="kits">${cartes}</div></section>`; }).join("");
+  return `<div class="view-head"><div><h2>Tenues</h2><p>Toutes les tenues de ${etat.comp}, dans l'ordre choisi pour chaque club (bouton « Noms et ordre » dans le Suivi). ${n} sont prises en compte dans les matrices${hors?`, ${hors} pas encore`:""}. Les pastilles sont les couleurs du maillot avec leur part de surface : c'est sur elles que repose le calcul de proximité.</p></div></div>${blocs}`;
 }
 function vueVisuels(){
   const col=(id,l)=>`<label class="champ" for="g-${id}">${l}<input type="color" id="g-${id}" data-gen="${id}" value="${GEN[id]}"></label>`;
